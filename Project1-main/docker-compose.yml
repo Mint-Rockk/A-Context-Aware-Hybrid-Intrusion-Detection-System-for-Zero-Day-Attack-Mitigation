@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: vigilix
+      POSTGRES_PASSWORD: vigilix
+      POSTGRES_DB: vigilix
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg_data_v2:/var/lib/postgresql/data
+      - ./backend/sql/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vigilix -d vigilix"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg2://vigilix:vigilix@postgres:5432/vigilix
+      MODEL_DIR: /app/models
+      STRICT_POSTGRES: "true"
+      AUTH_REQUIRED: "false"
+    volumes:
+      - ./ml/models:/app/models
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+  ids_agent:
+    build: ./ids_agent
+    container_name: vigilix_sniffer
+    environment:
+      # On Linux with network_mode: host, use http://localhost:8000
+      # On Windows/macOS or without host networking, use http://backend:8000
+      - BACKEND_URL=http://backend:8000
+      - AGENT_USERNAME=admin
+      - AGENT_PASSWORD=admin123
+      - INTERFACE= # eth0 inside Docker
+      - FLOW_TIMEOUT=30
+      - CLEANUP_INTERVAL=15
+    cap_add:
+      - NET_ADMIN
+    privileged: true
+    depends_on:
+      - backend
+
+volumes:
+  pg_data_v2:
